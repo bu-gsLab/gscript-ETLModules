@@ -32,16 +32,16 @@ geometry.HYBRID.fid_br: {10.75,11.62,-0.190}
 
 #geometry of baseplate Fiducials are corners and
 # top of top-right chamfer
-geometry.BASEPLATE.fid_tr: {20.05,-28.75,0}
-geometry.BASEPLATE.fid_tl: {-22.05,-28.75,0}
+geometry.BASEPLATE.fid_tr: {22.05,-28.75,0}
+geometry.BASEPLATE.fid_tl: {-20.05,-28.75,0}
 geometry.BASEPLATE.fid_bl: {-22.05,28.75,0}
 geometry.BASEPLATE.fid_br: {22.05,28.75,0}
 
 #PCB V5 Geometry
-geometry.MODULE_PCB.fid_tr: {19.25,-18.44,0}
-geometry.MODULE_PCB.fid_tl: {-16.20,-14.78,0}
-geometry.MODULE_PCB.fid_bl: {-13.92,18.87,0}
-geometry.MODULE_PCB.fid_br: {15.60,17.50,0}
+geometry.MODULE_PCB.fid_tl: {-19.25,-18.44,0}
+geometry.MODULE_PCB.fid_tr: {16.20,-14.78,0}
+geometry.MODULE_PCB.fid_br: {13.92,18.87,0}
+geometry.MODULE_PCB.fid_bl: {-15.60,17.50,0}
 
 #relative positions of where the sub-assemblies will go on the Baseplate
 geometry.BASEPLATE.ETROC_0: {-10.9,11.775,0}   # bl

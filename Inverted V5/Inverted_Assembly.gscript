@@ -8,12 +8,12 @@
 # on the staging plate to remind the operator of this convention.
 
 VERSION v2.9
-SETLOG H4_ETROC_Assy_{timestamp}.txt
+SETLOG ETL_Inverted_Assy_{timestamp}.txt
 CLEARLOG
 CLEARVARS
 LOADCONFIG
-LOADCONFIG "" "Scripts\ETLModules\Hybrid V4\H4_Config.txt"
-LOADCONFIG "" Config\ETL\H4_Site_Config.txt
+LOADCONFIG "" "Scripts\ETLModules\Inverted V5\Inverted_Config.txt"
+LOADCONFIG "" Config\ETL\Inverted_Site_Config.txt
 
 
 DIALOG "Scripts\ETLModules\Inverted V5\Assembly_Setup_Dialog.ini"
@@ -101,11 +101,11 @@ UNLOADTOOL
 @END_HYBRID_PLACEMENT
 
 # If not placing PCBs (because will do later) skip to end
-GOTOIFN @END_PCB_PLACEMENT $placing_hybrids
+GOTOIFN @END_PCB_PLACEMENT $placing_pcbs
 
 ALERT "Stage PCBs"
 
-MOVENAME "etl_chuck_1"
+MOVENAME etl_chuck_2
 COPY $mod_idx 0
 @PCB_SURVEY_LOOP_START
     INC $mod_idx $mod_idx
@@ -114,13 +114,14 @@ COPY $mod_idx 0
 
     PRINT "Begin Survey of PCBs for Module %d, ID=%d" $mod_idx &id_{$mod_idx}
     CALL @SURVEY_PART_FROM_CONFIG 1 $mod_idx 3 -> $pos $rot
-    COPY &baseplate_init_pos_{$mod_idx} $pos
-    COPY &baseplate_init_rot_{$mod_idx} $rot
+    COPY &pcb_init_pos_{$mod_idx} $pos
+    COPY &pcb_init_rot_{$mod_idx} $rot
 
     GOTO @PCB_SURVEY_LOOP_START
 @PCB_SURVEY_LOOP_END
 
 LOADTOOL picker_tool
+MOVENAME etl_chuck_2
 
 COPY $mod_idx 0
 @PCB_ASSY_LOOP_START
@@ -190,11 +191,14 @@ END
     SUB $pcb_target_pos.z $pcb_target_pos.z &hybrid_thickness
     SUB $pcb_target_pos.z $pcb_target_pos.z &pcb_thickness
 
-    MOVENAME etl_chuck_{$pcb_chuck_num} "" direct
-    # NB *_alt vacuum labels. Must be added to config. TODO
-    PICKPART $pcb_init_pos $pcb_init_rot etl_chuck_{$pcb_chuck_num}_pos_{$assy_pos_num}_alt
+    # We add an artificial 30 degree rotation to dodge the connector with the suction cups
+    ADD $pcb_init_rot $pcb_init_rot 30
+    ADD $baseplate_rot $baseplate_rot 30
+
+    # TODO setup vacuum release for PCB
+    PICKPART $pcb_init_pos $pcb_init_rot
     MOVENAME etl_chuck_{$assy_chuck_num} "" direct
-    PLACEPART $hybrid_target_pos $baseplate_rot
+    PLACEPART $pcb_target_pos $baseplate_rot
 
     RETURN
 
