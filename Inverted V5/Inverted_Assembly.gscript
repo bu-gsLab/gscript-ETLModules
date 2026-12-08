@@ -1,0 +1,348 @@
+# We assume that assembly in position 1 will use ETROC+LGAD subassemblies
+# on position 1, 2, 3, 4 (ie row 1), while position 2 will use 
+# positions 5, 6, 7, and 8, and so on for position 3 and 4
+
+# Chips shall be staged such that the leftmost two chips have 
+# ETROC bondpads facing the rear of the gantry and the rightmost two
+# facing the front of the gantry. It is suggested to write indicators
+# on the staging plate to remind the operator of this convention.
+
+VERSION v2.9
+SETLOG H4_ETROC_Assy_{timestamp}.txt
+CLEARLOG
+CLEARVARS
+LOADCONFIG
+LOADCONFIG "" "Scripts\ETLModules\Hybrid V4\H4_Config.txt"
+LOADCONFIG "" Config\ETL\H4_Site_Config.txt
+
+
+DIALOG "Scripts\ETLModules\Inverted V5\Assembly_Setup_Dialog.ini"
+
+HOME if-needed
+
+PRINT "Assembly Start"
+
+SETVAC etl_chuck_{$assy_chuck_num} 1  # vacuum for assembly plate
+MOVENAME etl_chuck_{$assy_chuck_num}
+
+COPY $mod_idx 0 # position index: 1-4
+@BASEPLATE_SURVEY_LOOP_START
+    INC $mod_idx
+    GOTOIF @BASEPLATE_SURVEY_LOOP_END `$mod_idx>4`
+    GOTOIFN @BASEPLATE_SURVEY_LOOP_START &enabled_{$mod_idx}
+    PRINT "Begin Survey of Baseplate in position %d, SN=MP5%04d" $mod_idx &id_{$mod_idx}
+
+    CALL @SURVEY_PART_FROM_CONFIG $assy_chuck_num $mod_idx 1 -> $pos $rot
+    COPY &baseplate_init_pos_{$mod_idx} $pos
+    COPY &baseplate_init_rot_{$mod_idx} $rot
+
+    GOTO @BASEPLATE_SURVEY_LOOP_START
+@BASEPLATE_SURVEY_LOOP_END
+
+# If not placing hybrids (because already placed) skip to PCB placement
+GOTOIFN @END_HYBRID_PLACEMENT $placing_hybrids
+ALERT "Stage Hybrids"
+
+MOVENAME "etl_chuck_1"
+COPY $mod_idx 0
+@HYBRID_SURVEY_LOOP_START
+    INC $mod_idx $mod_idx
+    GOTOIF @HYBRID_SURVEY_LOOP_END `$mod_idx>4`
+    GOTOIFN @HYBRID_SURVEY_LOOP_START &enabled_{$mod_idx}
+    PRINT "Begin Survey of HYBRIDs for Module %d, ID=%d" $mod_idx &id_{$mod_idx}
+
+    COPY $chip_idx 0
+    @HYBRID_SURVEY_INNER_LOOP_START
+        INC $chip_idx $chip_idx
+        GOTOIF @HYBRID_SURVEY_INNER_LOOP_END `$chip_idx>4`
+
+        MUL $loc_offset 4 `$mod_idx-1`
+        ADD $chip_loc $loc_offset $chip_idx 
+        SETVAC etl_chuck_1_pos_{$chip_loc} 1
+        CALL @SURVEY_PART_FROM_CONFIG 1 $chip_loc 2 -> $pos $rot
+
+        # Chips idx 3 and 4 are rotated 180 degrees.
+        # Pretend they are actually not rotated since they are staged at the same orientation 
+        # they will be installed at
+        GOTOIF @SKIP_ROT_INV `$chip_idx<3`
+            CALL @FLIP_CHIP_ROT $rot -> $rot
+        @SKIP_ROT_INV
+
+        COPY &hybrid_init_pos_{$chip_loc} $pos
+        COPY &hybrid_init_rot_{$chip_loc} $rot
+        COPY &hybrid_init_pos_num_{$mod_idx}_{$chip_idx} $chip_loc
+
+        GOTO @HYBRID_SURVEY_INNER_LOOP_START
+    @HYBRID_SURVEY_INNER_LOOP_END
+
+
+    GOTO @HYBRID_SURVEY_LOOP_START
+@HYBRID_SURVEY_LOOP_END
+
+LOADTOOL picker_tool
+
+COPY $mod_idx 0
+@HYBRID_ASSY_LOOP_START
+    INC $mod_idx $mod_idx
+    GOTOIF @HYBRID_ASSY_LOOP_END `$mod_idx>4`
+    GOTOIFN @HYBRID_ASSY_LOOP_START &enabled_{$mod_idx}
+    PRINT "Begin Hybrid pick-and-place for position %d, SN=MP5%04d" $mod_idx &id_{$mod_idx}
+
+    CALL @HYBRID_PICK_AND_PLACE $assy_chuck_num $mod_idx 1 1    # ETROC 3
+    CALL @HYBRID_PICK_AND_PLACE $assy_chuck_num $mod_idx 1 2    # ETROC 1
+    CALL @HYBRID_PICK_AND_PLACE $assy_chuck_num $mod_idx 1 3    # ETROC 2
+    CALL @HYBRID_PICK_AND_PLACE $assy_chuck_num $mod_idx 1 4    #ETROC 0
+
+    GOTO @HYBRID_ASSY_LOOP_START
+@HYBRID_ASSY_LOOP_END
+
+UNLOADTOOL
+
+@END_HYBRID_PLACEMENT
+
+# If not placing PCBs (because will do later) skip to end
+GOTOIFN @END_PCB_PLACEMENT $placing_hybrids
+
+ALERT "Stage PCBs"
+
+MOVENAME "etl_chuck_1"
+COPY $mod_idx 0
+@PCB_SURVEY_LOOP_START
+    INC $mod_idx $mod_idx
+    GOTOIF @PCB_SURVEY_LOOP_END `$mod_idx>4`
+    GOTOIFN @PCB_SURVEY_LOOP_START &enabled_{$mod_idx}
+
+    PRINT "Begin Survey of PCBs for Module %d, ID=%d" $mod_idx &id_{$mod_idx}
+    CALL @SURVEY_PART_FROM_CONFIG 1 $mod_idx 3 -> $pos $rot
+    COPY &baseplate_init_pos_{$mod_idx} $pos
+    COPY &baseplate_init_rot_{$mod_idx} $rot
+
+    GOTO @PCB_SURVEY_LOOP_START
+@PCB_SURVEY_LOOP_END
+
+LOADTOOL picker_tool
+
+COPY $mod_idx 0
+@PCB_ASSY_LOOP_START
+    INC $mod_idx $mod_idx
+    GOTOIF @PCB_ASSY_LOOP_END `$mod_idx>4`
+    GOTOIFN @PCB_ASSY_LOOP_START &enabled_{$mod_idx}
+    PRINT "Begin PCB pick-and-place for position %d, SN=MP5%04d" $mod_idx &id_{$mod_idx}
+
+    CALL @PCB_PICK_AND_PLACE $assy_chuck_num $mod_idx 1 1    # ETROC 3
+
+    GOTO @PCB_ASSY_LOOP_START
+@PCB_ASSY_LOOP_END
+
+UNLOADTOOL
+
+@END_PCB_PLACEMENT
+PRINT "Assembly Completed"
+MOVENAME home
+END
+
+
+@HYBRID_PICK_AND_PLACE(assy_chuck_num,assy_pos_num,hybrid_chuck_num,hybrid_pos_num)
+#Arguments
+#    assy_chuck_num = chuck number of the Assembly Plate
+#    assy_pos_num = position number on the Assembly Plate
+#    hybrid_chuck_num = chuck number of ETROC+LGAD subasssemblies
+#    hybrid_pos_num = position on the module (1-4)
+
+    COPY $baseplate_pos &baseplate_init_pos_{$assy_pos_num}
+    COPY $baseplate_rot &baseplate_init_rot_{$assy_pos_num}
+    COPY $hybrid_init_pos_num &hybrid_init_pos_num_{$assy_pos_num}_{$hybrid_pos_num}
+    COPY $hybrid_init_pos &hybrid_init_pos_{$hybrid_init_pos_num}
+    COPY $hybrid_init_rot &hybrid_init_rot_{$hybrid_init_pos_num}
+
+    FLEXREAD $chip_assignment chip_assy.{$hybrid_pos_num}
+    TRANSFORML2G $hybrid_target_pos &geometry.BASEPLATE.ETROC_{$chip_assignment} $baseplate_pos $baseplate_rot
+
+    # Account for lgad thickness for picking up the part
+    SUB $hybrid_init_pos.z $hybrid_init_pos.z &lgad_thickness
+
+    # Account for both etroc & lgad thickness when placing the part.
+    SUB $hybrid_target_pos.z $hybrid_target_pos.z &etroc_thickness
+    SUB $hybrid_target_pos.z $hybrid_target_pos.z &lgad_thickness
+
+    MOVENAME etl_chuck_{$hybrid_chuck_num} "" direct
+    PICKPART $hybrid_init_pos $hybrid_init_rot etl_chuck_{$hybrid_chuck_num}_pos_{$hybrid_init_pos_num}
+    MOVENAME etl_chuck_{$assy_chuck_num} "" direct
+    PLACEPART $hybrid_target_pos $baseplate_rot
+
+    RETURN
+
+
+@PCB_PICK_AND_PLACE(assy_chuck_num,assy_pos_num,pcb_chuck_num)
+#Arguments
+#    assy_chuck_num = chuck number of the Assembly Plate
+#    assy_pos_num = position number on the Assembly Plate
+#    pcb_chuck_num = chuck number of Module PCBs
+
+    COPY $baseplate_pos &baseplate_init_pos_{$assy_pos_num}
+    COPY $baseplate_rot &baseplate_init_rot_{$assy_pos_num}
+    COPY $pcb_init_pos &pcb_init_pos_{$assy_pos_num}
+    COPY $pcb_init_rot &pcb_init_rot_{$assy_pos_num}
+
+    # The PCB is placed centered right on top of the Baseplate center so we can
+    # Just copy the coordinates and account for the thickness of the stackup
+    COPY $pcb_target_pos $baseplate_pos
+    SUB $pcb_target_pos.z $pcb_target_pos.z &hybrid_thickness
+    SUB $pcb_target_pos.z $pcb_target_pos.z &pcb_thickness
+
+    MOVENAME etl_chuck_{$pcb_chuck_num} "" direct
+    # NB *_alt vacuum labels. Must be added to config. TODO
+    PICKPART $pcb_init_pos $pcb_init_rot etl_chuck_{$pcb_chuck_num}_pos_{$assy_pos_num}_alt
+    MOVENAME etl_chuck_{$assy_chuck_num} "" direct
+    PLACEPART $hybrid_target_pos $baseplate_rot
+
+    RETURN
+
+@SURVEY_PART_FROM_CONFIG(chuck_num,pos_num,part_id)
+    # Arguments:
+    #  $chuck_num - 
+    #  $pos_num - 
+    #   part_id=1 => BASEPLATE
+    #   part_id=2 => HYBRID
+    #   part_id=2 => MODULE_PCB
+    # Returns
+    #  $pos - center of part
+    #  $phi - rotation of part in x-y plane in degrees
+
+    GOTOIF @SPC_BASEPLATE `$part_id==1`
+    GOTOIF @SPC_HYBRID `$part_id==2`
+    GOTOIF @SPC_MODULE_PCB `$part_id==3`
+    ERROR "Invalid part type"
+
+
+    @SPC_BASEPLATE
+      COPY $pos_default &default.BASEPLATE.{$chuck_num}.{$pos_num}.pos
+      COPY $rot_default &default.BASEPLATE.{$chuck_num}.{$pos_num}.rot
+      COPY $tr_local &geometry.BASEPLATE.fid_tr
+      COPY $tl_local &geometry.BASEPLATE.fid_tl
+      COPY $bl_local &geometry.BASEPLATE.fid_bl
+      COPY $br_local &geometry.BASEPLATE.fid_br
+      SETLIGHT 100
+    GOTO @SPC_END_LOAD
+
+    @SPC_HYBRID
+      COPY $pos_default &default.HYBRID.{$chuck_num}.{$pos_num}.pos
+      COPY $rot_default &default.HYBRID.{$chuck_num}.{$pos_num}.rot
+      COPY $tr_local &geometry.HYBRID.fid_tr
+      COPY $tl_local &geometry.HYBRID.fid_tl
+      COPY $bl_local &geometry.HYBRID.fid_bl
+      COPY $br_local &geometry.HYBRID.fid_br
+      SETLIGHT 8
+    GOTO @SPC_END_LOAD
+
+    @SPC_MODULE_PCB
+      COPY $pos_default &default.MODULE_PCB.{$chuck_num}.{$pos_num}.pos
+      COPY $rot_default &default.MODULE_PCB.{$chuck_num}.{$pos_num}.rot
+      COPY $tr_local &geometry.MODULE_PCB.fid_tr
+      COPY $tl_local &geometry.MODULE_PCB.fid_tl
+      COPY $bl_local &geometry.MODULE_PCB.fid_bl
+      COPY $br_local &geometry.MODULE_PCB.fid_br
+      SETLIGHT 30
+    GOTO @SPC_END_LOAD
+
+    @SPC_END_LOAD
+    CALL @SURVEY_PART $part_id -> $pos $phi
+    RETURN $pos $phi
+
+
+@SURVEY_PART(part_id)
+    # Arguments:
+    #   part_id=1 => BASEPLATE
+    #   part_id=2 => HYBRID
+    #   part_id=2 => MODULE_PCB
+    # Returns
+    #  $pos - center of part
+    #  $phi - rotation of part in x-y plane
+
+    #converts the local coordinates to global gantry coordinates usint start location and orientation
+    TRANSFORML2G $tr_global $tr_local $pos_default $rot_default
+    TRANSFORML2G $tl_global $tl_local $pos_default $rot_default
+    TRANSFORML2G $bl_global $bl_local $pos_default $rot_default
+    TRANSFORML2G $br_global $br_local $pos_default $rot_default
+
+    #this is to get corrected centers and orientation, the code above gives general area
+    CALL @ACQUIREFIDUCIAL $tr_global $part_id 1 -> $tr_corrected
+    CALL @ACQUIREFIDUCIAL $br_global $part_id 2 -> $br_corrected
+    CALL @ACQUIREFIDUCIAL $tl_global $part_id 4 -> $tl_corrected
+    CALL @ACQUIREFIDUCIAL $bl_global $part_id 3 -> $bl_corrected
+
+    # Turns measured corners or fiducials into center and orientation
+    GOTOIF @FIT_BASEPLATE `$part_id==1`
+    GOTOIF @FIT_HYBRID `$part_id==2`
+    GOTOIF @FIT_MODULE_PCB `$part_id==3`
+    ERROR "Invalid part type"
+
+    @FIT_BASEPLATE
+      FIT $pos $rot $res BASEPLATE $tr_corrected $br_corrected $bl_corrected $tl_corrected
+      PRINT "Located Baseplate at %.3v with rotation %.3q, %.2r degrees, fit residual=%.3f mm" $pos $rot $rot $res
+      GOTO @FINISH_SURVEY
+    @FIT_MODULE_PCB
+      FIT $pos $rot $res MODULE_PCB $tr_corrected $br_corrected $bl_corrected $tl_corrected
+      PRINT "Located Module PCB at %.3v with rotation %.3q, %.2r degrees, fit residual=%.3f mm" $pos $rot $rot $res
+      GOTO @FINISH_SURVEY
+    @FIT_HYBRID
+      FIT $pos $rot $res HYBRID $tr_corrected $br_corrected $bl_corrected $tl_corrected
+      PRINT "Located Hybrid at %.3v with rotation %.3q, %.2r degrees, fit residual=%.3f mm" $pos $rot $rot $res
+      GOTO @FINISH_SURVEY
+    @FINISH_SURVEY
+
+    QUAT2EULER $phi $_ $_ $rot
+    RETURN $pos $phi
+
+@ACQUIREFIDUCIAL(start_pos,part_id,loc)
+    # Arguments:
+    #  $start_pos - Position to initially search for the fiducial
+    #  $piece - PCB or ETROC, 1 or 2 respectively
+    #  $loc - tr == 1, br == 2, bl == 3, tl == 4
+    MOVETO $start_pos 75
+
+    GOTO @manual_fiducial_acquisition
+    # COPY &vision.autofocus.step_size 0.1
+    # AUTOFOCUS $_ 1 "" autoclose
+
+    SETERRORMODE setvar
+    WAIT 50
+
+    GOTOIF FINDFID_PCB `$part_id==1`
+    GOTOIF FINDFID_ETROC `$part_id==2`
+
+    @FINDFID_PCB 
+      FINDFID $fid_position PCBV4
+      GOTO @END_FINDFID
+    @FINDFID_ETROC 
+      FINDFID $fid_position "ETROC_{$loc}"
+      GOTO @END_FINDFID
+
+    @END_FINDFID
+    GOTOIF @manual_fiducial_acquisition $ERR
+    SETERRORMODE default
+    RETURN $fid_position
+    
+    @manual_fiducial_acquisition
+    SETERRORMODE default
+    VIDEO
+    getpos $fid_position
+    RETURN $fid_position
+
+
+@FLIP_CHIP_ROT(rot)
+    GOTOIF @POS `$rot>0`
+    GOTOIF @NEG `$rot<=0`
+    RETURN $rot
+    @POS RETURN `$rot-180`
+    @NEG RETURN `$rot+180`
+
+@CLIP_ROT_RANGE(rot)
+    #Arguments:
+    #  rot - force angles to lie between -180 and +180 degrees
+    #          assuming argument lies in -360 to +360 degrees
+    GOTOIF @POS `$rot>=180`
+    GOTOIF @NEG `$rot<=-180`
+    RETURN $rot
+    @POS RETURN `$rot-180`
+    @NEG RETURN `$rot+180`
